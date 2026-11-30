@@ -1,4 +1,4 @@
-const CACHE_NAME = "waleedtalal-pwa-v64";
+const CACHE_NAME = "waleedtalal-pwa-v65";
 
 /*
  * نستقبل Web Push مباشرة بلا importScripts خارجي. الاعتماد السابق على مكتبة
@@ -109,7 +109,8 @@ const APP_SHELL = [
   "./pages/privacy-policy.html",
   "./pages/success.html",
   "./pages/orders-view.html",
-  "./pages/orders-view-secure.html"
+  "./pages/orders-view-secure.html",
+  "./pages/orders-code-admin.html"
 ];
 
 self.addEventListener("install", event => {

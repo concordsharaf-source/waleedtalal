@@ -342,7 +342,7 @@
             display: block;
             direction: ltr;
             width: 100%;
-            min-height: min(62vh, 620px);
+            min-height: min(58vh, 580px);
             resize: vertical;
             border: 0;
             border-radius: 0;
@@ -353,6 +353,16 @@
             text-align: left;
             white-space: pre;
             font: 500 .84rem/1.8 Consolas, Monaco, "Courier New", monospace;
+        }
+
+        .edit-error {
+            min-height: 25px;
+            margin: 0;
+            padding: 7px 16px;
+            color: var(--danger);
+            background: #120706;
+            font-size: .78rem;
+            line-height: 1.7;
         }
 
         .toast {
@@ -434,16 +444,16 @@
             <section class="intro">
                 <div>
                     <h1>إدارة الطلبات</h1>
-                    <p>تظهر كل معاملة كبنية كود مستقلة. معالجة أي تغيير برمجي تتطلب تحديد مستند الطلب والحقل الصحيح ومراجعة القيم قبل تنفيذها في قاعدة البيانات.</p>
+                    <p>تظهر جميع بيانات المستخدم والطلب والمحادثة والتتبع ومعلومات الجهاز كبنية كود مستقلة. الحقول الموسومة editable=&quot;true&quot; يمكن تعديلها وحفظها مباشرة في قاعدة البيانات، أما بيانات النظام والسجلات فتبقى للعرض فقط.</p>
                 </div>
                 <div class="file-badge">orders-code-admin.html</div>
             </section>
 
             <section class="steps" aria-label="مراحل العمل البرمجي">
-                <article class="step"><strong>01 — تحديد المستند</strong>الوصول إلى معرّف الطلب الصحيح داخل مجموعة orders.</article>
-                <article class="step"><strong>02 — تحديد الحقل</strong>مراجعة اسم الحقل ونوع القيمة الحالية قبل تغييرها.</article>
-                <article class="step"><strong>03 — اختبار التغيير</strong>التأكد من عدم التأثير في التتبع أو حالة الطلب أو بيانات العميل.</article>
-                <article class="step"><strong>04 — مراجعة النتيجة</strong>إعادة تحميل البيانات والتحقق من النتيجة بعد التنفيذ.</article>
+                <article class="step"><strong>01 — عرض كامل</strong>تظهر كل حقول مستند الطلب بما فيها البيانات المتداخلة والسجلات.</article>
+                <article class="step"><strong>02 — الحقول القابلة للتعديل</strong>عدّل فقط الحقول التي تحمل editable=&quot;true&quot; داخل الكود.</article>
+                <article class="step"><strong>03 — التحقق قبل الحفظ</strong>تُراجع البنية والأنواع ومعرّف المستند تلقائياً قبل تنفيذ التغيير.</article>
+                <article class="step"><strong>04 — حفظ فعلي</strong>زر الحفظ يحدّث مستند Firestore ثم يعيد تحميل النسخة المحفوظة.</article>
             </section>
 
             <section class="toolbar" aria-label="البحث والترتيب">
@@ -470,6 +480,7 @@
                 <span id="editDocumentPath" class="document-path"></span>
             </header>
             <textarea id="codeEditor" spellcheck="false" aria-label="كود الطلب"></textarea>
+            <p id="editError" class="edit-error" role="alert"></p>
             <footer class="modal-actions">
                 <button id="saveEditButton" class="modal-button save" type="button">حفظ التعديلات</button>
                 <button id="cancelEditButton" class="modal-button" type="button">إلغاء</button>
@@ -489,7 +500,13 @@
             setPersistence,
             browserLocalPersistence
         } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-        import { getFirestore, collection, getDocs } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+        import {
+            getFirestore,
+            collection,
+            doc,
+            getDoc,
+            getDocs
+        } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
         const firebaseConfig = {
             apiKey: "AIzaSyDD_I84b3b6bmVkjVx-t2g7Cbd6RPcYz_Q",
@@ -518,8 +535,32 @@
             notes: "تفاصيل الطلب",
             createdAt: "تاريخ الإنشاء",
             approvedAt: "تاريخ الاعتماد",
-            updatedAt: "تاريخ آخر تحديث"
+            updatedAt: "تاريخ آخر تحديث",
+            registrationDevice: "معلومات جهاز التسجيل",
+            registrationKeyHashes: "مفاتيح منع التسجيل المكرر",
+            trackingLogs: "سجل محاولات التتبع",
+            trackingAttemptCount: "إجمالي محاولات التتبع",
+            trackingSuccessCount: "محاولات التتبع الناجحة",
+            trackingFailedCount: "محاولات التتبع الفاشلة",
+            lastTrackingAccessAt: "آخر محاولة تتبع",
+            lastTrackingSuccessAt: "آخر دخول ناجح",
+            lastTrackingFailedAt: "آخر محاولة فاشلة",
+            chatEnabled: "حالة المحادثة الداخلية",
+            chatMessages: "رسائل المحادثة الداخلية",
+            chatLastMessage: "آخر رسالة",
+            chatLastSender: "مرسل آخر رسالة",
+            chatUpdatedAt: "آخر تحديث للمحادثة",
+            chatOnline: "حالة الاتصال بالمحادثة",
+            chatTyping: "حالة الكتابة",
+            chatLastSeen: "آخر ظهور في المحادثة",
+            chatPushTokens: "أجهزة إشعارات المحادثة",
+            chatPinnedBy: "تثبيت المحادثة",
+            chatPinnedMessage: "الرسائل المثبتة"
         };
+        const EDITABLE_FIELDS = new Set([
+            "name", "phone", "email", "idNumber", "country", "type",
+            "bankName", "partNumber", "grantAmount", "status", "approved", "notes"
+        ]);
 
         const app = initializeApp(firebaseConfig);
         const auth = getAuth(app);
@@ -538,13 +579,14 @@
         const editModal = document.getElementById("editModal");
         const editDocumentPath = document.getElementById("editDocumentPath");
         const codeEditor = document.getElementById("codeEditor");
+        const editError = document.getElementById("editError");
+        const saveEditButton = document.getElementById("saveEditButton");
         const saveToast = document.getElementById("saveToast");
 
         let allOrders = [];
         let loadedForUid = "";
         let editingOrderId = "";
         let toastTimer = null;
-        const draftCodes = new Map();
 
         function isAllowed(user) {
             return Boolean(
@@ -574,6 +616,7 @@
 
         function normalizeValue(value) {
             if (value === null || value === undefined) return "";
+            if (value instanceof Date) return value.toISOString();
             if (typeof value?.toDate === "function") return value.toDate().toISOString();
             if (Array.isArray(value)) return value.map(normalizeValue);
             if (typeof value === "object") {
@@ -588,7 +631,7 @@
 
         function codeValue(value) {
             const normalized = normalizeValue(value);
-            if (typeof normalized === "object") return JSON.stringify(normalized);
+            if (typeof normalized === "object") return JSON.stringify(normalized, null, 2);
             return String(normalized);
         }
 
@@ -611,12 +654,104 @@
 
             keys.forEach(key => {
                 const label = FIELD_LABELS[key] || "حقل إضافي";
-                lines.push(`  <!-- ${label} -->`);
-                lines.push(`  <field name="${escapeCode(key)}">${escapeCode(codeValue(order[key]))}</field>`);
+                const editable = EDITABLE_FIELDS.has(key);
+                lines.push(`  <!-- ${label}${editable ? " — قابل للتعديل والحفظ" : " — للعرض فقط"} -->`);
+                lines.push(`  <field name="${escapeCode(key)}" editable="${editable}">${escapeCode(codeValue(order[key]))}</field>`);
             });
 
             lines.push("</request>");
             return lines.join("\n");
+        }
+
+        function normalizedSignature(value) {
+            return JSON.stringify(normalizeValue(value));
+        }
+
+        function parseEditableValue(key, text, currentValue) {
+            if (key === "approved" || typeof currentValue === "boolean") {
+                const normalized = text.trim().toLowerCase();
+                if (normalized !== "true" && normalized !== "false") {
+                    throw new Error(`الحقل ${key} يجب أن تكون قيمته true أو false.`);
+                }
+                return normalized === "true";
+            }
+            if (typeof currentValue === "number") {
+                const number = Number(text.trim());
+                if (!Number.isFinite(number)) throw new Error(`الحقل ${key} يجب أن يحتوي رقماً صحيحاً.`);
+                return number;
+            }
+            if (Array.isArray(currentValue) || (currentValue && typeof currentValue === "object")) {
+                try {
+                    return JSON.parse(text);
+                } catch {
+                    throw new Error(`صيغة JSON داخل الحقل ${key} غير صحيحة.`);
+                }
+            }
+            const value = key === "phone"
+                ? normalizeDigits(text).replace(/[^0-9]/g, "").replace(/^00/, "")
+                : text;
+            if (["name", "phone", "country", "type", "status"].includes(key) && !value.trim()) {
+                throw new Error(`لا يمكن ترك الحقل ${key} فارغاً.`);
+            }
+            return value;
+        }
+
+        function parseEditorChanges(source, order) {
+            const parsed = new DOMParser().parseFromString(source, "text/html");
+            const request = parsed.querySelector("request");
+            if (!request) throw new Error("يجب أن يحتوي الكود على وسم request واحد.");
+            const documentId = String(request.getAttribute("data-document-id") || "");
+            if (documentId !== order.id) throw new Error("لا يمكن تغيير معرّف مستند الطلب.");
+
+            const fields = [...request.querySelectorAll("field")];
+            const values = new Map();
+            fields.forEach(field => {
+                const name = String(field.getAttribute("name") || "").trim();
+                if (!name) throw new Error("يوجد حقل بدون اسم داخل الكود.");
+                if (values.has(name)) throw new Error(`الحقل ${name} مكرر داخل الكود.`);
+                values.set(name, field.textContent || "");
+            });
+
+            const existingKeys = Object.keys(order).filter(key => key !== "id");
+            const missing = existingKeys.filter(key => !values.has(key));
+            if (missing.length) throw new Error(`لا يمكن حذف حقول المستند: ${missing.join("، ")}.`);
+            const unknown = [...values.keys()].filter(key => !existingKeys.includes(key));
+            if (unknown.length) throw new Error(`لا يمكن إضافة حقول جديدة من هذه الصفحة: ${unknown.join("، ")}.`);
+
+            const changes = {};
+            existingKeys.forEach(key => {
+                const text = values.get(key);
+                if (!EDITABLE_FIELDS.has(key)) {
+                    if (text !== codeValue(order[key])) {
+                        throw new Error(`الحقل ${key} للعرض فقط ولا يمكن تعديله من هذه الصفحة.`);
+                    }
+                    return;
+                }
+                const nextValue = parseEditableValue(key, text, order[key]);
+                if (normalizedSignature(nextValue) !== normalizedSignature(order[key])) {
+                    changes[key] = nextValue;
+                }
+            });
+            return changes;
+        }
+
+        async function persistOrderChanges(orderId, changes) {
+            const user = auth.currentUser;
+            if (!isAllowed(user)) throw new Error("unauthorized-account");
+            const token = await user.getIdToken();
+            const response = await fetch("/api/admin-order-code", {
+                method: "POST",
+                cache: "no-store",
+                headers: {
+                    "Content-Type": "application/json",
+                    Accept: "application/json",
+                    Authorization: `Bearer ${token}`
+                },
+                body: JSON.stringify({ orderId, changes })
+            });
+            const result = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(result.error || "order-update-failed");
+            return result;
         }
 
         function appendSyntax(target, className, text) {
@@ -680,8 +815,9 @@
             return query ? sorted.filter(order => orderSearchText(order).includes(query)) : sorted;
         }
 
-        function showSaveToast() {
+        function showSaveToast(message = "تم حفظ التعديلات بنجاح") {
             clearTimeout(toastTimer);
+            saveToast.textContent = message;
             saveToast.hidden = false;
             toastTimer = setTimeout(() => {
                 saveToast.hidden = true;
@@ -691,7 +827,8 @@
         function openEditor(order) {
             editingOrderId = order.id;
             editDocumentPath.textContent = `orders/${order.id}`;
-            codeEditor.value = draftCodes.get(order.id) ?? orderToHtmlCode(order);
+            codeEditor.value = orderToHtmlCode(order);
+            editError.textContent = "";
             editModal.hidden = false;
             document.body.style.overflow = "hidden";
             setTimeout(() => codeEditor.focus(), 0);
@@ -699,6 +836,7 @@
 
         function closeEditor() {
             editingOrderId = "";
+            editError.textContent = "";
             editModal.hidden = true;
             document.body.style.overflow = "";
         }
@@ -730,7 +868,7 @@
 
             const pre = document.createElement("pre");
             const code = document.createElement("code");
-            const source = draftCodes.get(order.id) ?? orderToHtmlCode(order);
+            const source = orderToHtmlCode(order);
             highlightHtmlCode(code, source);
             pre.appendChild(code);
             head.append(path, actions);
@@ -784,7 +922,6 @@
         function clearAndShowLogin(message = "") {
             loadedForUid = "";
             allOrders = [];
-            draftCodes.clear();
             closeEditor();
             ordersElement.textContent = "";
             resultsCount.textContent = "سجّل الدخول لتحميل البيانات";
@@ -832,12 +969,47 @@
             clearAndShowLogin();
         });
 
-        document.getElementById("saveEditButton").addEventListener("click", () => {
-            if (!editingOrderId) return;
-            draftCodes.set(editingOrderId, codeEditor.value);
-            closeEditor();
-            renderOrders();
-            showSaveToast();
+        saveEditButton.addEventListener("click", async () => {
+            if (!editingOrderId || !isAllowed(auth.currentUser)) return;
+            const order = allOrders.find(item => item.id === editingOrderId);
+            if (!order) {
+                editError.textContent = "تعذر العثور على مستند الطلب المحدد.";
+                return;
+            }
+
+            editError.textContent = "";
+            saveEditButton.disabled = true;
+            saveEditButton.textContent = "جاري الحفظ...";
+            try {
+                const changes = parseEditorChanges(codeEditor.value, order);
+                if (!Object.keys(changes).length) {
+                    closeEditor();
+                    showSaveToast("لا توجد تغييرات جديدة");
+                    return;
+                }
+
+                await persistOrderChanges(order.id, changes);
+                const orderRef = doc(db, "orders", order.id);
+                const latestSnapshot = await getDoc(orderRef);
+                if (!latestSnapshot.exists()) throw new Error("saved-order-not-found");
+                const latestOrder = { id: latestSnapshot.id, ...latestSnapshot.data() };
+                allOrders = allOrders.map(item => item.id === latestOrder.id ? latestOrder : item);
+                closeEditor();
+                renderOrders();
+                showSaveToast();
+            } catch (error) {
+                console.error(error);
+                editError.textContent = error?.message?.startsWith("الحقل") ||
+                    error?.message?.startsWith("لا يمكن") ||
+                    error?.message?.startsWith("يجب") ||
+                    error?.message?.startsWith("يوجد") ||
+                    error?.message?.startsWith("صيغة")
+                    ? error.message
+                    : "تعذر حفظ التعديلات في قاعدة البيانات. تحقق من الصلاحيات والاتصال.";
+            } finally {
+                saveEditButton.disabled = false;
+                saveEditButton.textContent = "حفظ التعديلات";
+            }
         });
 
         document.getElementById("cancelEditButton").addEventListener("click", closeEditor);
