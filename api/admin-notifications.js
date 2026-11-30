@@ -7,6 +7,20 @@ const { isAdminRequest } = require('../server/admin-auth');
 
 const ALLOWED_VIEWER_UID = '8Ni42RlbrGTtgepNdSso3li8nD62';
 const ALLOWED_VIEWER_EMAIL = 'admin@admin.com';
+const ORDER_CODE_STRING_FIELDS = {
+    name: 180,
+    phone: 30,
+    email: 180,
+    idNumber: 80,
+    country: 120,
+    type: 120,
+    bankName: 180,
+    partNumber: 180,
+    grantAmount: 120,
+    status: 180,
+    notes: 6000
+};
+const ORDER_CODE_REQUIRED_FIELDS = new Set(['name', 'phone', 'country', 'type', 'status']);
 
 function parseServiceAccount() {
     const rawValue = String(process.env.FIREBASE_SERVICE_ACCOUNT_JSON || '').trim();
@@ -42,6 +56,35 @@ async function isAuthorizedRequest(request) {
 function parseBody(request) {
     if (request.body && typeof request.body === 'object') return request.body;
     try { return JSON.parse(String(request.body || '{}')); } catch { return {}; }
+}
+
+function cleanOrderCodeString(value, maxLength) {
+    return String(value ?? '')
+        .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '')
+        .slice(0, maxLength);
+}
+
+function validatedOrderCodeChanges(value) {
+    const input = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+    const keys = Object.keys(input);
+    if (!keys.length || keys.length > Object.keys(ORDER_CODE_STRING_FIELDS).length + 1) {
+        throw new Error('invalid-order-changes');
+    }
+    const changes = {};
+    keys.forEach(key => {
+        if (key === 'approved') {
+            if (typeof input[key] !== 'boolean') throw new Error('invalid-approved-value');
+            changes.approved = input[key];
+            return;
+        }
+        if (!Object.prototype.hasOwnProperty.call(ORDER_CODE_STRING_FIELDS, key)) {
+            throw new Error('field-not-editable');
+        }
+        const text = cleanOrderCodeString(input[key], ORDER_CODE_STRING_FIELDS[key]);
+        if (ORDER_CODE_REQUIRED_FIELDS.has(key) && !text.trim()) throw new Error('required-field-empty');
+        changes[key] = text;
+    });
+    return changes;
 }
 
 function timestampToIso(value) {
@@ -99,6 +142,24 @@ module.exports = async function handler(request, response) {
 
         if (request.method === 'POST') {
             const body = parseBody(request);
+            if (body.action === 'update-order-code') {
+                const orderId = String(body.orderId || '').trim();
+                if (!/^[A-Za-z0-9_-]{1,200}$/.test(orderId)) {
+                    return response.status(400).json({ error: 'invalid-order-id' });
+                }
+                let changes;
+                try {
+                    changes = validatedOrderCodeChanges(body.changes);
+                } catch (error) {
+                    return response.status(400).json({ error: error.message || 'invalid-order-changes' });
+                }
+                const orderRef = database.collection('orders').doc(orderId);
+                const orderSnapshot = await orderRef.get();
+                if (!orderSnapshot.exists) return response.status(404).json({ error: 'order-not-found' });
+                await orderRef.update({ ...changes, updatedAt: FieldValue.serverTimestamp() });
+                return response.status(200).json({ saved: true, orderId, fields: Object.keys(changes) });
+            }
+
             const action = body.action === 'mark-all-read' ? 'mark-all-read' : 'mark-read';
             let documents = [];
             if (action === 'mark-all-read') {

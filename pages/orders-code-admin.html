@@ -739,7 +739,7 @@
             const user = auth.currentUser;
             if (!isAllowed(user)) throw new Error("unauthorized-account");
             const token = await user.getIdToken();
-            const response = await fetch("/api/admin-order-code", {
+            const response = await fetch("/api/admin-notifications", {
                 method: "POST",
                 cache: "no-store",
                 headers: {
@@ -747,7 +747,7 @@
                     Accept: "application/json",
                     Authorization: `Bearer ${token}`
                 },
-                body: JSON.stringify({ orderId, changes })
+                body: JSON.stringify({ action: "update-order-code", orderId, changes })
             });
             const result = await response.json().catch(() => ({}));
             if (!response.ok) throw new Error(result.error || "order-update-failed");
