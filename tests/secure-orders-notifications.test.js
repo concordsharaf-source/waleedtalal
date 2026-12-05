@@ -4,6 +4,7 @@ const assert = require('assert');
 const Module = require('module');
 
 const securePage = fs.readFileSync('pages/orders-view-secure.html', 'utf8');
+const trackPage = fs.readFileSync('pages/track.html', 'utf8');
 const ownerAdminPage = fs.readFileSync('pages/admon.html', 'utf8');
 const notificationPage = fs.readFileSync('pages/notifications.html', 'utf8');
 const registerApi = fs.readFileSync('api/register-order.js', 'utf8');
@@ -39,11 +40,21 @@ assert(securePage.includes('/api/admin-notifications?limit=200'), 'secure viewer
 assert(securePage.includes('Authorization: `Bearer ${token}`'), 'secure viewer should authenticate notification requests with Firebase');
 assert(securePage.includes('appendRegistrationDeviceDetails(grid, order)'), 'registration device details should be rendered');
 assert(securePage.includes('createDeviceFacts(log || {})'), 'tracking device details should be rendered');
+assert(securePage.includes('normalizedLocationInfo(details.location)'), 'tracking notifications should display captured location');
+assert(securePage.includes('appendDeviceFact(facts, "موقع المستخدم", location.label)'), 'tracking attempts should show location beside device information');
+assert(securePage.includes('فتح موقع GPS على الخريطة'), 'GPS coordinates should have a safe map link');
 assert(securePage.includes('const detail = document.createElement("details")'), 'tracking inquiry details should use a collapsed disclosure by default');
 assert(securePage.includes('summaryLabel.textContent = "معلومات استعلام صاحب الطلب"'), 'the collapsed disclosure should clearly identify inquiry information');
 assert(securePage.includes('summaryCount.textContent = `${Number(total || 0).toLocaleString("ar")} محاولة — اضغط للعرض`'), 'the collapsed disclosure should show a compact count and reveal hint only');
 assert(securePage.includes('collapseButton.textContent = "طي معلومات الاستعلام"'), 'expanded inquiry details should have a collapse button at the end');
 assert(securePage.includes('detail.open = false'), 'the collapse button should close inquiry details');
+assert(trackPage.includes('navigator.geolocation.getCurrentPosition'), 'the lookup page should request GPS only through the browser permission API');
+assert(trackPage.includes('رفض الإذن لا يمنع الاستعلام'), 'the lookup page should tell users that location permission is optional');
+assert(trackPage.includes('action:"save-location"'), 'precise GPS should be sent only after a successful lookup');
+assert(trackingApi.includes("headers['x-vercel-ip-city']"), 'the tracking API should use Vercel-provided approximate location when GPS is unavailable');
+assert(trackingApi.includes("body.action === 'save-location'"), 'GPS updates should use a separate matched-attempt update action');
+assert(notificationServer.includes('const location = cleanLocation(details.location)'), 'push notification details should safely preserve location data');
+assert(notificationsApi.includes('cleanNotificationLocation(details.location)'), 'the protected notifications API should return sanitized location data');
 [
   'نوع الجهاز', 'الشركة', 'الموديل', 'نظام التشغيل',
   'المتصفح', 'المعمارية', 'اللغة', 'أبعاد الشاشة'
@@ -64,7 +75,7 @@ assert(notificationDeviceApi.includes('token.uid === ALLOWED_VIEWER_UID'), 'noti
 ['deviceBrand', 'deviceModel', 'architecture', 'language', 'screen'].forEach(field => {
   assert(notificationDeviceApi.includes(`${field}: clean(body.${field}`), `notification-device API should persist ${field}`);
 });
-assert(serviceWorker.includes('waleedtalal-pwa-v66'));
+assert(serviceWorker.includes('waleedtalal-pwa-v67'));
 assert(serviceWorker.includes('"./pages/orders-view-secure.html"'), 'secure viewer should be cached in the app shell');
 assert(serviceWorker.includes('"./pages/orders-code-admin.html"'), 'code administration page should be cached in the app shell');
 

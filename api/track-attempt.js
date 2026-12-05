@@ -1,5 +1,6 @@
 'use strict';
 
+const crypto = require('crypto');
 const { getApps, initializeApp, cert } = require('firebase-admin/app');
 const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 const { publishAdminNotification } = require('../server/admin-notifications');
@@ -44,6 +45,61 @@ function clean(value, maxLength) {
 function cleanClientHint(value, maxLength = 120) {
     const text = clean(Array.isArray(value) ? value[0] : value, maxLength + 2);
     return text.replace(/^"|"$/g, '').replace(/\\"/g, '"').slice(0, maxLength);
+}
+
+function cleanGeoHeader(value, maxLength = 100) {
+    const raw = Array.isArray(value) ? value[0] : value;
+    let decoded = String(raw ?? '');
+    try { decoded = decodeURIComponent(decoded); } catch { /* retain the original header */ }
+    return clean(decoded.replace(/\+/g, ' '), maxLength).replace(/\s+/g, ' ');
+}
+
+function countryNameInArabic(countryCode) {
+    if (!/^[A-Z]{2}$/.test(countryCode)) return '';
+    try {
+        return new Intl.DisplayNames(['ar'], { type: 'region' }).of(countryCode) || countryCode;
+    } catch {
+        return countryCode;
+    }
+}
+
+function approximateLocationFromHeaders(headers = {}) {
+    const city = cleanGeoHeader(headers['x-vercel-ip-city'], 100);
+    const region = cleanGeoHeader(headers['x-vercel-ip-country-region'], 80);
+    const countryCode = cleanGeoHeader(headers['x-vercel-ip-country'], 2).toUpperCase();
+    const countryName = countryNameInArabic(countryCode);
+    const timeZone = cleanGeoHeader(headers['x-vercel-ip-timezone'], 60);
+    const label = [city, region, countryName].filter(Boolean).join('، ');
+    if (!label) return { source: 'unavailable', label: 'غير متاح' };
+    return {
+        source: 'ip',
+        label,
+        city,
+        region,
+        countryCode,
+        countryName,
+        timeZone
+    };
+}
+
+function validatedGpsLocation(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+    if (value.latitude == null || value.longitude == null || value.accuracyMeters == null) return null;
+    const latitude = Number(value.latitude);
+    const longitude = Number(value.longitude);
+    const accuracyMeters = Number(value.accuracyMeters);
+    if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90 ||
+        !Number.isFinite(longitude) || longitude < -180 || longitude > 180 ||
+        !Number.isFinite(accuracyMeters) || accuracyMeters < 0 || accuracyMeters > 100000) {
+        return null;
+    }
+    return {
+        source: 'gps',
+        latitude: Math.round(latitude * 100000) / 100000,
+        longitude: Math.round(longitude * 100000) / 100000,
+        accuracyMeters: Math.round(accuracyMeters),
+        label: 'إحداثيات موقع الجهاز'
+    };
 }
 
 function friendlyDeviceModel(model) {
@@ -95,6 +151,34 @@ async function transactionCandidates(database, transactionId) {
     return all.docs.filter(document => normalizeNumber(document.data()?.transactionId) === transactionId);
 }
 
+async function updateSuccessfulAttemptLocation(database, transactionId, phone, attemptId, location) {
+    const candidates = await transactionCandidates(database, transactionId);
+    const matchedDocument = candidates.find(document => normalizePhone(document.data()?.phone) === phone);
+    if (!matchedDocument) return false;
+
+    const updated = await database.runTransaction(async transaction => {
+        const snapshot = await transaction.get(matchedDocument.ref);
+        if (!snapshot.exists) return false;
+        const order = snapshot.data() || {};
+        const logs = Array.isArray(order.trackingLogs) ? [...order.trackingLogs] : [];
+        const index = logs.findIndex(item => item?.id === attemptId && item?.result === 'success');
+        if (index < 0) return false;
+        logs[index] = { ...logs[index], location, locationUpdatedAt: new Date().toISOString() };
+        transaction.update(matchedDocument.ref, {
+            trackingLogs: logs,
+            lastTrackingLocationAt: FieldValue.serverTimestamp()
+        });
+        return true;
+    });
+    if (!updated) return false;
+
+    const notificationId = crypto.createHash('sha256').update(`tracking:${attemptId}`).digest('hex');
+    await database.collection('adminNotifications').doc(notificationId)
+        .update({ 'details.location': location })
+        .catch(error => console.warn('Tracking location notification update failed', error?.message || error));
+    return true;
+}
+
 module.exports = async function handler(request, response) {
     response.setHeader('Cache-Control', 'private, no-store, max-age=0');
     if (request.method !== 'POST') {
@@ -113,12 +197,23 @@ module.exports = async function handler(request, response) {
     try {
         initializeAdmin();
         const database = getFirestore();
+
+        if (body.action === 'save-location') {
+            const gpsLocation = validatedGpsLocation(body.location);
+            if (!gpsLocation) return response.status(400).json({ error: 'invalid-gps-location' });
+            const location = { ...gpsLocation, capturedAt: new Date().toISOString() };
+            const saved = await updateSuccessfulAttemptLocation(database, transactionId, phone, attemptId, location);
+            if (!saved) return response.status(404).json({ error: 'successful-tracking-attempt-not-found' });
+            return response.status(200).json({ saved: true });
+        }
+
         const candidates = await transactionCandidates(database, transactionId);
         const matchedDocument = candidates.find(document => normalizePhone(document.data()?.phone) === phone) || null;
         const logDocument = matchedDocument || candidates[0] || null;
         const successful = Boolean(matchedDocument);
         const now = new Date().toISOString();
         const requestHeaders = request.headers || {};
+        const location = approximateLocationFromHeaders(requestHeaders);
         const userAgent = clean(body.userAgent || requestHeaders['user-agent'], 500);
         const hintedModel = cleanClientHint(requestHeaders['sec-ch-ua-model'], 120);
         const rawDeviceModel = clean(body.deviceModel, 120) || hintedModel || deviceModelFromUserAgent(userAgent);
@@ -149,7 +244,8 @@ module.exports = async function handler(request, response) {
             architecture,
             language: clean(body.language, 20) || 'غير معروف',
             screen: clean(body.screen, 30) || 'غير معروف',
-            userAgent
+            userAgent,
+            location
         };
 
         if (logDocument) {
@@ -195,7 +291,8 @@ module.exports = async function handler(request, response) {
                 os,
                 architecture,
                 language: logEntry.language,
-                screen: logEntry.screen
+                screen: logEntry.screen,
+                location
             }
         }).catch(error => console.warn('Tracking admin notification failed', error?.message || error));
 

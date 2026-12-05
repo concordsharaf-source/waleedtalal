@@ -234,6 +234,18 @@ border-radius:15px;
 
 }
 
+.location-privacy-note {
+    margin: 12px 0 -7px;
+    padding: 10px 12px;
+    border: 1px solid rgba(255,255,255,.2);
+    border-radius: 11px;
+    color: #e7f5ec;
+    background: rgba(255,255,255,.08);
+    font-size: .76rem;
+    line-height: 1.8;
+    text-align: right;
+}
+
 /* --- الفوتر --- */
 .main-footer {
     background-color: #0f172a;
@@ -339,6 +351,10 @@ border-radius:15px;
 
     <p>
     أدخل بياناتك لمعرفة حالة الطلب
+    </p>
+
+    <p class="location-privacy-note" role="note">
+    قد يُسجَّل موقع تقريبي من اتصال الإنترنت لكل محاولة. بعد نجاح مطابقة البيانات، قد يطلب المتصفح إذن GPS لإظهار موقع أدق؛ رفض الإذن لا يمنع الاستعلام.
     </p>
 
     <!-- رقم الجوال أولاً -->
@@ -565,6 +581,62 @@ userAgent:ua.slice(0,500)
 };
 }
 
+function getPreciseUserLocation(){
+if(!navigator.geolocation)return Promise.resolve(null);
+return new Promise(resolve=>{
+let settled=false;
+const finish=value=>{
+if(settled)return;
+settled=true;
+clearTimeout(timer);
+resolve(value);
+};
+const timer=setTimeout(()=>finish(null),3500);
+try{
+navigator.geolocation.getCurrentPosition(position=>{
+const coords=position?.coords;
+if(!coords)return finish(null);
+finish({
+latitude:coords.latitude,
+longitude:coords.longitude,
+accuracyMeters:coords.accuracy
+});
+},()=>finish(null),{
+enableHighAccuracy:true,
+timeout:3000,
+maximumAge:30000
+});
+}catch(error){
+finish(null);
+}
+});
+}
+
+async function savePreciseUserLocation(transactionId,phone,attemptId,location){
+const controller=new AbortController();
+const timer=setTimeout(()=>controller.abort(),2500);
+try{
+const response=await fetch("/api/track-attempt",{
+method:"POST",
+headers:{"Content-Type":"application/json","Accept":"application/json"},
+body:JSON.stringify({
+action:"save-location",
+transactionId,
+phone,
+attemptId,
+location
+}),
+signal:controller.signal,
+keepalive:true
+});
+if(!response.ok)throw new Error("location-save-failed");
+}catch(error){
+console.warn("تعذر حفظ موقع الجهاز، سيبقى الموقع التقريبي إن توفر",error);
+}finally{
+clearTimeout(timer);
+}
+}
+
 window.checkTransaction = async function(){
 
 let transactionId =
@@ -646,6 +718,17 @@ result.innerHTML=
 
 return;
 
+}
+
+result.innerHTML="<p>تم التحقق بنجاح. إذا وافقت على طلب المتصفح، سيُضاف موقع جهازك الدقيق إلى سجل الاستعلام.</p>";
+const preciseLocation=await getPreciseUserLocation();
+if(preciseLocation){
+await savePreciseUserLocation(
+trackingResult.transactionId || transactionId,
+phone,
+attemptId,
+preciseLocation
+);
 }
 
 /* حفظ جلسة المحادثة على الجهاز بعد التحقق الناجح من رقم الجوال. */

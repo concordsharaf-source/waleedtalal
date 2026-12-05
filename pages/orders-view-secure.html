@@ -345,6 +345,8 @@
         .device-fact { min-width: 0; padding: 8px; border-radius: 9px; background: rgba(255,255,255,.84); }
         .device-fact span { display: block; color: var(--muted); font-size: .6rem; }
         .device-fact strong { display: block; margin-top: 3px; color: #1d4930; font-size: .69rem; overflow-wrap: anywhere; }
+        .device-location-link { grid-column: 1 / -1; min-height: 36px; padding: 8px 10px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #cbded1; border-radius: 9px; color: #145c36; background: #fff; font-size: .69rem; font-weight: 900; text-decoration: none; }
+        .device-location-link:hover { background: #eaf4ed; }
         .device-missing { grid-column: 1 / -1; color: #68766e; font-size: .7rem; line-height: 1.8; }
 
         .viewer-toast { position: fixed; z-index: 1500; right: 50%; bottom: 18px; max-width: min(92vw,520px); padding: 11px 16px; border-radius: 12px; color: #fff; background: #173f2d; box-shadow: 0 10px 30px rgba(0,0,0,.22); opacity: 0; pointer-events: none; transform: translate(50%,18px); transition: .2s; text-align: center; font-size: .76rem; }
@@ -614,6 +616,49 @@
             toastTimer = setTimeout(() => toast.classList.remove("show"), 3000);
         }
 
+        function normalizedLocationInfo(value) {
+            const location = value && typeof value === "object" ? value : {};
+            if (location.source === "gps") {
+                const latitude = Number(location.latitude);
+                const longitude = Number(location.longitude);
+                const accuracyMeters = Number(location.accuracyMeters);
+                if (Number.isFinite(latitude) && latitude >= -90 && latitude <= 90 &&
+                    Number.isFinite(longitude) && longitude >= -180 && longitude <= 180) {
+                    const coordinates = `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`;
+                    return {
+                        available: true,
+                        label: coordinates,
+                        sourceLabel: "GPS من الجهاز (بإذن المتصفح)",
+                        accuracyLabel: Number.isFinite(accuracyMeters) && accuracyMeters >= 0
+                            ? `± ${Math.round(accuracyMeters).toLocaleString("ar")} متر`
+                            : "غير متاحة",
+                        mapUrl: `https://www.google.com/maps?q=${encodeURIComponent(coordinates)}`
+                    };
+                }
+            }
+            if (location.source === "ip") {
+                const label = String(location.label || [location.city, location.region, location.countryName || location.countryCode]
+                    .filter(Boolean).join("، ")).trim();
+                return {
+                    available: true,
+                    label: safeText(label, "غير متاح"),
+                    sourceLabel: "تقريبي من اتصال الإنترنت (IP)",
+                    accuracyLabel: "المدينة أو المنطقة تقديرية",
+                    mapUrl: ""
+                };
+            }
+            if (location.source === "unavailable") {
+                return {
+                    available: true,
+                    label: "غير متاح",
+                    sourceLabel: "لم تتوفر بيانات الموقع",
+                    accuracyLabel: "",
+                    mapUrl: ""
+                };
+            }
+            return { available: false, label: "", sourceLabel: "", accuracyLabel: "", mapUrl: "" };
+        }
+
         function normalizedDeviceInfo(source = {}) {
             const userAgent = String(source.userAgent || "");
             const savedModel = String(source.deviceModel || "").trim();
@@ -650,25 +695,42 @@
 
         function createDeviceFacts(source) {
             const info = normalizedDeviceInfo(source);
+            const location = normalizedLocationInfo(source?.location);
             const facts = document.createElement("div");
             facts.className = "device-facts";
-            if (!info.available) {
+            if (!info.available && !location.available) {
                 const missing = document.createElement("div");
                 missing.className = "device-missing";
-                missing.textContent = "لم تُحفظ معلومات الجهاز لهذا السجل القديم.";
+                missing.textContent = "لم تُحفظ معلومات الجهاز أو الموقع لهذا السجل القديم.";
                 facts.appendChild(missing);
                 return facts;
             }
-            [
-                ["نوع الجهاز", info.device],
-                ["الشركة", info.brand],
-                ["الموديل", info.model],
-                ["نظام التشغيل", info.os],
-                ["المتصفح", info.browser],
-                ["المعمارية", info.architecture],
-                ["اللغة", info.language],
-                ["أبعاد الشاشة", info.screen]
-            ].forEach(([label, value]) => appendDeviceFact(facts, label, value));
+            if (info.available) {
+                [
+                    ["نوع الجهاز", info.device],
+                    ["الشركة", info.brand],
+                    ["الموديل", info.model],
+                    ["نظام التشغيل", info.os],
+                    ["المتصفح", info.browser],
+                    ["المعمارية", info.architecture],
+                    ["اللغة", info.language],
+                    ["أبعاد الشاشة", info.screen]
+                ].forEach(([label, value]) => appendDeviceFact(facts, label, value));
+            }
+            if (location.available) {
+                appendDeviceFact(facts, "موقع المستخدم", location.label);
+                appendDeviceFact(facts, "مصدر الموقع", location.sourceLabel);
+                if (location.accuracyLabel) appendDeviceFact(facts, "دقة الموقع", location.accuracyLabel);
+                if (location.mapUrl) {
+                    const mapLink = document.createElement("a");
+                    mapLink.className = "device-location-link";
+                    mapLink.href = location.mapUrl;
+                    mapLink.target = "_blank";
+                    mapLink.rel = "noopener noreferrer";
+                    mapLink.textContent = "📍 فتح موقع GPS على الخريطة";
+                    facts.appendChild(mapLink);
+                }
+            }
             return facts;
         }
 
@@ -873,6 +935,11 @@
                     appendNotificationChip(meta, "المعمارية", deviceInfo.architecture);
                     appendNotificationChip(meta, "اللغة", deviceInfo.language);
                     appendNotificationChip(meta, "الشاشة", deviceInfo.screen);
+                }
+                const locationInfo = normalizedLocationInfo(details.location);
+                if (locationInfo.available) {
+                    appendNotificationChip(meta, "موقع المستخدم", locationInfo.label);
+                    appendNotificationChip(meta, "مصدر الموقع", locationInfo.sourceLabel);
                 }
 
                 const actions = document.createElement("div");

@@ -93,6 +93,40 @@ function timestampToIso(value) {
     return null;
 }
 
+function cleanNotificationLocation(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+    const source = String(value.source || '');
+    if (source === 'gps') {
+        const latitude = Number(value.latitude);
+        const longitude = Number(value.longitude);
+        const accuracyMeters = Number(value.accuracyMeters);
+        if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90 ||
+            !Number.isFinite(longitude) || longitude < -180 || longitude > 180 ||
+            !Number.isFinite(accuracyMeters) || accuracyMeters < 0 || accuracyMeters > 100000) return null;
+        return {
+            source,
+            latitude: Math.round(latitude * 100000) / 100000,
+            longitude: Math.round(longitude * 100000) / 100000,
+            accuracyMeters: Math.round(accuracyMeters),
+            label: 'إحداثيات موقع الجهاز',
+            capturedAt: String(value.capturedAt || '').slice(0, 40)
+        };
+    }
+    if (source === 'ip') {
+        return {
+            source,
+            label: String(value.label || '').slice(0, 220),
+            city: String(value.city || '').slice(0, 100),
+            region: String(value.region || '').slice(0, 80),
+            countryCode: String(value.countryCode || '').slice(0, 2).toUpperCase(),
+            countryName: String(value.countryName || '').slice(0, 80),
+            timeZone: String(value.timeZone || '').slice(0, 60)
+        };
+    }
+    if (source === 'unavailable') return { source, label: 'غير متاح' };
+    return null;
+}
+
 function notificationJson(snapshot) {
     const data = snapshot.data() || {};
     const details = data.details && typeof data.details === 'object' ? data.details : {};
@@ -100,6 +134,11 @@ function notificationJson(snapshot) {
         'applicantName', 'applicantPhone', 'applicantEmail', 'country', 'requestType',
         'device', 'deviceBrand', 'deviceModel', 'browser', 'os', 'architecture', 'language', 'screen'
     ];
+    const safeDetails = Object.fromEntries(detailKeys
+        .map(key => [key, String(details[key] || '')])
+        .filter(([, value]) => value));
+    const location = cleanNotificationLocation(details.location);
+    if (location) safeDetails.location = location;
     return {
         id: snapshot.id,
         eventType: String(data.eventType || ''),
@@ -110,9 +149,7 @@ function notificationJson(snapshot) {
         transactionId: String(data.transactionId || ''),
         conversationId: String(data.conversationId || ''),
         sourceId: String(data.sourceId || ''),
-        details: Object.fromEntries(detailKeys
-            .map(key => [key, String(details[key] || '')])
-            .filter(([, value]) => value)),
+        details: safeDetails,
         unread: data.unread !== false,
         createdAt: timestampToIso(data.createdAt),
         readAt: timestampToIso(data.readAt)

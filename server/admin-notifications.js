@@ -27,6 +27,40 @@ function cleanText(value, maxLength = 180) {
     return String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, maxLength);
 }
 
+function cleanLocation(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+    const source = String(value.source || '');
+    if (source === 'gps') {
+        const latitude = Number(value.latitude);
+        const longitude = Number(value.longitude);
+        const accuracyMeters = Number(value.accuracyMeters);
+        if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90 ||
+            !Number.isFinite(longitude) || longitude < -180 || longitude > 180 ||
+            !Number.isFinite(accuracyMeters) || accuracyMeters < 0 || accuracyMeters > 100000) return null;
+        return {
+            source,
+            latitude: Math.round(latitude * 100000) / 100000,
+            longitude: Math.round(longitude * 100000) / 100000,
+            accuracyMeters: Math.round(accuracyMeters),
+            label: 'إحداثيات موقع الجهاز',
+            capturedAt: cleanText(value.capturedAt, 40)
+        };
+    }
+    if (source === 'ip') {
+        return {
+            source,
+            label: cleanText(value.label, 220),
+            city: cleanText(value.city, 100),
+            region: cleanText(value.region, 80),
+            countryCode: cleanText(value.countryCode, 2).toUpperCase(),
+            countryName: cleanText(value.countryName, 80),
+            timeZone: cleanText(value.timeZone, 60)
+        };
+    }
+    if (source === 'unavailable') return { source, label: 'غير متاح' };
+    return null;
+}
+
 function cleanDetails(value) {
     const details = value && typeof value === 'object' ? value : {};
     const limits = {
@@ -44,9 +78,12 @@ function cleanDetails(value) {
         language: 20,
         screen: 30
     };
-    return Object.fromEntries(Object.entries(limits)
+    const sanitized = Object.fromEntries(Object.entries(limits)
         .map(([key, maxLength]) => [key, cleanText(details[key], maxLength)])
         .filter(([, item]) => item));
+    const location = cleanLocation(details.location);
+    if (location) sanitized.location = location;
+    return sanitized;
 }
 
 function isInvalidTokenError(code) {
