@@ -5,6 +5,7 @@ const { getApps, initializeApp, cert } = require('firebase-admin/app');
 const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 const { publishAdminNotification } = require('../server/admin-notifications');
 const { describeDevice, extractDeviceInfo } = require('../server/request-device-info');
+const { approximateLocationFromHeaders, validatedGpsLocation } = require('../server/user-location');
 
 /* منطق منع التكرار: رفض فقط عند تطابق خانتين على الأقل (تطابق تام). */
 const {
@@ -122,6 +123,43 @@ module.exports = async function handler(request, response) {
     }
 
     const body = parseBody(request);
+    if (body.action === 'save-location') {
+        const orderId = String(body.orderId || '').trim();
+        const transactionId = normalizeDigits(body.transactionId).replace(/[^0-9]/g, '').slice(0, 80);
+        const phone = normalizePhone(body.phone).slice(0, 30);
+        const gpsLocation = validatedGpsLocation(body.location);
+        if (!/^[A-Za-z0-9_-]{1,200}$/.test(orderId) || !transactionId || !phone || !gpsLocation) {
+            return response.status(400).json({ error: 'invalid-registration-location' });
+        }
+
+        try {
+            initializeAdmin();
+            const database = getFirestore();
+            const orderRef = database.collection('orders').doc(orderId);
+            const snapshot = await orderRef.get();
+            if (!snapshot.exists) return response.status(404).json({ error: 'registration-not-found' });
+            const registeredOrder = snapshot.data() || {};
+            const registeredTransactionId = normalizeDigits(registeredOrder.transactionId).replace(/[^0-9]/g, '');
+            if (registeredTransactionId !== transactionId || normalizePhone(registeredOrder.phone) !== phone) {
+                return response.status(404).json({ error: 'registration-not-found' });
+            }
+
+            const location = { ...gpsLocation, capturedAt: new Date().toISOString() };
+            await orderRef.update({
+                'registrationDevice.location': location,
+                'registrationDevice.locationUpdatedAt': FieldValue.serverTimestamp()
+            });
+            const notificationId = crypto.createHash('sha256').update(`registration:${orderId}`).digest('hex');
+            await database.collection('adminNotifications').doc(notificationId)
+                .update({ 'details.location': location })
+                .catch(error => console.warn('Registration location notification update failed', error?.message || error));
+            return response.status(200).json({ saved: true });
+        } catch (error) {
+            console.error('Registration location update error', error?.message || error);
+            return response.status(500).json({ error: 'registration-location-failed' });
+        }
+    }
+
     const order = {
         name: limitText(body.name, 180),
         phone: normalizePhone(body.phone),
@@ -144,7 +182,10 @@ module.exports = async function handler(request, response) {
         return response.status(400).json({ error: 'invalid-phone' });
     }
 
-    const registrationDevice = extractDeviceInfo(request, body);
+    const registrationDevice = {
+        ...extractDeviceInfo(request, body),
+        location: approximateLocationFromHeaders(request.headers || {})
+    };
 
     try {
         initializeAdmin();
@@ -240,7 +281,8 @@ module.exports = async function handler(request, response) {
                 os: registrationDevice.os,
                 architecture: registrationDevice.architecture,
                 language: registrationDevice.language,
-                screen: registrationDevice.screen
+                screen: registrationDevice.screen,
+                location: registrationDevice.location
             }
         }).catch(error => console.warn('New registration notification failed', error?.message || error));
 

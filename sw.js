@@ -1,4 +1,4 @@
-const CACHE_NAME = "waleedtalal-pwa-v67";
+const CACHE_NAME = "waleedtalal-pwa-v68";
 
 /*
  * نستقبل Web Push مباشرة بلا importScripts خارجي. الاعتماد السابق على مكتبة

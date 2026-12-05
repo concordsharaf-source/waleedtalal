@@ -376,6 +376,16 @@ button#sendBtn:disabled{
     border: 1px solid var(--input-border);
     font-size: 0.95rem;
 }
+.registration-location-note{
+    margin: -18px 0 20px;
+    padding: 10px 12px;
+    border: 1px solid rgba(255,255,255,.13);
+    border-radius: 10px;
+    color: #dce9e1;
+    background: rgba(255,255,255,.055);
+    font-size: .76rem;
+    line-height: 1.8;
+}
 
 [hidden]{display:none !important;}
 .request-success-overlay{
@@ -626,6 +636,9 @@ button#sendBtn:disabled{
 <div class="note">
 💡 بعد إرسال الطلب سيتم حفظ بياناتك وفتح نموذج الطلب في واتساب مباشرةً، ويمكنك الدخول للمراسلة الداخلية برقم المعاملة ورقم الجوال المسجل.
 </div>
+<p class="registration-location-note" role="note">
+قد يُسجَّل موقع تقريبي من اتصال الإنترنت عند تقديم الطلب. بعد نجاح التسجيل، قد يطلب المتصفح إذن GPS لإظهار موقع أدق؛ رفض الإذن لا يمنع إرسال الطلب.
+</p>
 
 <div class="form-group">
 <label>الاسم الكامل:</label>
@@ -947,6 +960,56 @@ const duplicateFieldInputs = {
 };
 let rejectedFieldToFocus = "name";
 
+function getPreciseUserLocation(){
+    if(!navigator.geolocation) return Promise.resolve(null);
+    return new Promise(resolve => {
+        let settled = false;
+        const finish = value => {
+            if(settled) return;
+            settled = true;
+            clearTimeout(timer);
+            resolve(value);
+        };
+        const timer = setTimeout(() => finish(null), 3500);
+        try{
+            navigator.geolocation.getCurrentPosition(position => {
+                const coords = position?.coords;
+                if(!coords) return finish(null);
+                finish({
+                    latitude:coords.latitude,
+                    longitude:coords.longitude,
+                    accuracyMeters:coords.accuracy
+                });
+            }, () => finish(null), {
+                enableHighAccuracy:true,
+                timeout:3000,
+                maximumAge:30000
+            });
+        }catch(_error){
+            finish(null);
+        }
+    });
+}
+
+async function savePreciseRegistrationLocation(orderId,transactionId,phone,location){
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 2500);
+    try{
+        const response = await fetch("/api/register-order",{
+            method:"POST",
+            headers:{"Content-Type":"application/json",Accept:"application/json"},
+            body:JSON.stringify({action:"save-location",orderId,transactionId,phone,location}),
+            signal:controller.signal,
+            keepalive:true
+        });
+        if(!response.ok) throw new Error("registration-location-save-failed");
+    }catch(error){
+        console.warn("تعذر حفظ موقع GPS، سيبقى الموقع التقريبي إن توفر",error);
+    }finally{
+        clearTimeout(timer);
+    }
+}
+
 function showDuplicateRejection(fields, serverMessage){
     const uniqueFields = [...new Set(Array.isArray(fields) ? fields : [])]
         .filter(field => duplicateFieldLabels[field]);
@@ -1048,6 +1111,12 @@ saveOrderForm(orderForm);
 try{
     localStorage.setItem("waleed_internal_chat_session",JSON.stringify(orderForm));
 }catch(_error){}
+
+btnText.innerText = "تم حفظ الطلب، جاري تحديد الموقع...";
+const preciseLocation = await getPreciseUserLocation();
+if(preciseLocation){
+    await savePreciseRegistrationLocation(orderId,transactionId,phone,preciseLocation);
+}
 
 /* بعد تأكيد الحفظ في الخادم، نفتح واتساب. وعند الرجوع منه تُفتح
    المحادثة الداخلية تلقائياً اعتماداً على الجلسة المحفوظة أعلاه. */

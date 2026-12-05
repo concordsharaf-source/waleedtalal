@@ -119,6 +119,7 @@ function makeRuntime(fetchHandler){
   };
   const context = vm.createContext({
     console:{log(){}, warn(){}, error(){}}, document, window, localStorage, sessionStorage,
+    navigator:{geolocation:null},
     __events:events,
     alert(message){ alerts.push(String(message)); },
     fetch:async (url, options) => {

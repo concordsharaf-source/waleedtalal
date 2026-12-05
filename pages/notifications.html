@@ -352,7 +352,23 @@ const modelName=model
 return [details.device,modelName].filter(Boolean).join(" — ");
 }
 
+function locationSummary(value){
+const location=value && typeof value==="object" ? value : {};
+if(location.source==="gps"){
+const latitude=Number(location.latitude);
+const longitude=Number(location.longitude);
+if(!Number.isFinite(latitude)||latitude < -90||latitude > 90||!Number.isFinite(longitude)||longitude < -180||longitude > 180)return "";
+const accuracy=Number(location.accuracyMeters);
+const precision=Number.isFinite(accuracy)&&accuracy>=0?` (± ${Math.round(accuracy)} م)`:"";
+return `GPS: ${latitude.toFixed(5)}, ${longitude.toFixed(5)}${precision}`;
+}
+if(location.source==="ip")return [location.label,"تقريبي من اتصال الإنترنت"].filter(Boolean).join(" — ");
+if(location.source==="unavailable")return "غير متاح";
+return "";
+}
+
 function render(){
+
 updateMetrics();
 const items=visibleNotifications();
 feed.replaceChildren();
@@ -389,6 +405,8 @@ appendMetaChip(meta,"الجهاز",registrationDeviceLabel(details));
 appendMetaChip(meta,"النظام",details.os);
 appendMetaChip(meta,"المتصفح",details.browser);
 }
+const notificationDetails=item.details || {};
+appendMetaChip(meta,"موقع المستخدم",locationSummary(notificationDetails.location));
 const actions=document.createElement("div");actions.className="event-actions";
 const open=document.createElement("a");open.className="event-link";open.href=actionUrl(item);open.textContent=categoryOf(item)==="chat"?"فتح المحادثة":"فتح الطلب";
 open.addEventListener("click",()=>{if(item.unread)markRead([item.id],false);});

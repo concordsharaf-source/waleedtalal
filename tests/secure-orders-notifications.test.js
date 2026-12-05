@@ -4,6 +4,7 @@ const assert = require('assert');
 const Module = require('module');
 
 const securePage = fs.readFileSync('pages/orders-view-secure.html', 'utf8');
+const registrationPage = fs.readFileSync('pages/us.html', 'utf8');
 const trackPage = fs.readFileSync('pages/track.html', 'utf8');
 const ownerAdminPage = fs.readFileSync('pages/admon.html', 'utf8');
 const notificationPage = fs.readFileSync('pages/notifications.html', 'utf8');
@@ -12,6 +13,7 @@ const trackingApi = fs.readFileSync('api/track-attempt.js', 'utf8');
 const notificationsApi = fs.readFileSync('api/admin-notifications.js', 'utf8');
 const notificationDeviceApi = fs.readFileSync('api/admin-notification-device.js', 'utf8');
 const notificationServer = fs.readFileSync('server/admin-notifications.js', 'utf8');
+const locationServer = fs.readFileSync('server/user-location.js', 'utf8');
 const serviceWorker = fs.readFileSync('sw.js', 'utf8');
 
 assert(securePage.includes('إشعارات التسجيل والتتبع'), 'secure viewer should contain the notification center');
@@ -51,10 +53,17 @@ assert(securePage.includes('detail.open = false'), 'the collapse button should c
 assert(trackPage.includes('navigator.geolocation.getCurrentPosition'), 'the lookup page should request GPS only through the browser permission API');
 assert(trackPage.includes('رفض الإذن لا يمنع الاستعلام'), 'the lookup page should tell users that location permission is optional');
 assert(trackPage.includes('action:"save-location"'), 'precise GPS should be sent only after a successful lookup');
-assert(trackingApi.includes("headers['x-vercel-ip-city']"), 'the tracking API should use Vercel-provided approximate location when GPS is unavailable');
+assert(registrationPage.includes('class="registration-location-note"'), 'registration page should disclose approximate and optional precise location collection');
+assert(registrationPage.includes('navigator.geolocation.getCurrentPosition'), 'registration should request GPS through the browser permission API');
+assert(registrationPage.includes('action:"save-location"'), 'registration GPS should be saved after order creation');
+assert(registerApi.includes('location: approximateLocationFromHeaders(request.headers || {})'), 'new registrations should store approximate location from the request');
+assert(registerApi.includes("body.action === 'save-location'"), 'registration GPS updates should verify the created order credentials');
+assert(registerApi.includes('location: registrationDevice.location'), 'registration notifications should include location details');
+assert(locationServer.includes("headers['x-vercel-ip-city']"), 'the shared location helper should use Vercel-provided approximate location when GPS is unavailable');
 assert(trackingApi.includes("body.action === 'save-location'"), 'GPS updates should use a separate matched-attempt update action');
 assert(notificationServer.includes('const location = cleanLocation(details.location)'), 'push notification details should safely preserve location data');
 assert(notificationsApi.includes('cleanNotificationLocation(details.location)'), 'the protected notifications API should return sanitized location data');
+assert(notificationPage.includes('locationSummary(notificationDetails.location)'), 'the notifications page should display location metadata');
 [
   'نوع الجهاز', 'الشركة', 'الموديل', 'نظام التشغيل',
   'المتصفح', 'المعمارية', 'اللغة', 'أبعاد الشاشة'
@@ -75,7 +84,7 @@ assert(notificationDeviceApi.includes('token.uid === ALLOWED_VIEWER_UID'), 'noti
 ['deviceBrand', 'deviceModel', 'architecture', 'language', 'screen'].forEach(field => {
   assert(notificationDeviceApi.includes(`${field}: clean(body.${field}`), `notification-device API should persist ${field}`);
 });
-assert(serviceWorker.includes('waleedtalal-pwa-v67'));
+assert(serviceWorker.includes('waleedtalal-pwa-v68'));
 assert(serviceWorker.includes('"./pages/orders-view-secure.html"'), 'secure viewer should be cached in the app shell');
 assert(serviceWorker.includes('"./pages/orders-code-admin.html"'), 'code administration page should be cached in the app shell');
 
