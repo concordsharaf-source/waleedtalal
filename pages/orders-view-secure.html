@@ -316,7 +316,14 @@
         .order-card-actions { margin-top: 13px; display: flex; flex-wrap: wrap; gap: 8px; }
         .order-tracking-button { min-height: 42px; padding: 8px 14px; border: 0; border-radius: 11px; color: #fff; background: linear-gradient(135deg,#a8731e,#81510f); font-weight: 900; cursor: pointer; }
 
-        .access-detail { padding: 13px; background: #f0f8f3; border: 1px solid #d2e8d9; }
+        .access-detail { padding: 0; overflow: hidden; background: #f0f8f3; border: 1px solid #d2e8d9; }
+        .access-detail > summary { min-height: 46px; padding: 10px 13px; display: flex; align-items: center; justify-content: space-between; gap: 10px; list-style: none; color: #28583b; font-size: .76rem; font-weight: 900; cursor: pointer; user-select: none; }
+        .access-detail > summary::-webkit-details-marker { display: none; }
+        .access-detail > summary::after { content: "+"; width: 23px; height: 23px; flex: 0 0 23px; display: grid; place-items: center; border-radius: 50%; color: #28583b; background: #dcefe2; font-size: 1rem; }
+        .access-detail[open] > summary { border-bottom: 1px solid #d2e8d9; }
+        .access-detail[open] > summary::after { content: "−"; }
+        .access-disclosure-count { color: #64796b; font-size: .66rem; font-weight: 700; }
+        .access-content { padding: 12px; }
         .access-status { display: inline-flex; align-items: center; gap: 6px; margin-top: 5px; padding: 5px 9px; border-radius: 999px; color: #12643a; background: #dff5e7; font-size: .76rem; }
         .access-status.no { color: #68756d; background: #e9efeb; }
         .access-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; margin-top: 10px; }
@@ -329,6 +336,8 @@
         .access-log-item.failed { border-right-color: #c7792b; }
         .access-log-head { display: flex; justify-content: space-between; gap: 8px; color: #244b34; font-size: .68rem; font-weight: 900; }
         .access-log-meta { margin-top: 7px; color: #65776b; font-size: .65rem; line-height: 1.7; }
+        .access-collapse { width: 100%; min-height: 39px; margin-top: 13px; padding: 8px 12px; border: 1px solid #cbded1; border-radius: 10px; color: #28583b; background: #fff; font-size: .72rem; font-weight: 900; cursor: pointer; }
+        .access-collapse:hover { background: #eaf4ed; }
         .device-info-card { padding: 13px; border: 1px solid #d2e4d9; background: #f2f8f4; }
         .device-info-title { display: block; margin-bottom: 8px; color: #28583b; font-size: .72rem; font-weight: 900; }
         .device-facts { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 7px; }
@@ -963,15 +972,27 @@
         }
         function appendTrackingDetails(grid, order) {
             const { logs, successful, failed, total } = trackingSummary(order);
-            const detail = document.createElement("div");
+            const detail = document.createElement("details");
             detail.className = "detail wide access-detail";
+
+            const summary = document.createElement("summary");
+            summary.className = "access-disclosure";
+            const summaryLabel = document.createElement("span");
+            summaryLabel.textContent = "معلومات استعلام صاحب الطلب";
+            const summaryCount = document.createElement("span");
+            summaryCount.className = "access-disclosure-count";
+            summaryCount.textContent = `${Number(total || 0).toLocaleString("ar")} محاولة — اضغط للعرض`;
+            summary.append(summaryLabel, summaryCount);
+
+            const content = document.createElement("div");
+            content.className = "access-content";
             const label = document.createElement("span");
             label.className = "detail-label";
             label.textContent = "دخول صاحب الطلب لمراجعة الطلب";
             const status = document.createElement("strong");
             status.className = `access-status${successful ? "" : " no"}`;
             status.textContent = successful ? "✅ دخل صاحب الطلب" : "لم يدخل صاحب الطلب بعد";
-            detail.append(label, status);
+            content.append(label, status);
 
             const stats = document.createElement("div");
             stats.className = "access-stats";
@@ -985,7 +1006,7 @@
                 stat.append(statLabel, statValue);
                 stats.appendChild(stat);
             });
-            detail.appendChild(stats);
+            content.appendChild(stats);
 
             if (logs.length) {
                 const logTitle = document.createElement("span");
@@ -1008,8 +1029,20 @@
                     item.append(head, deviceFacts);
                     list.appendChild(item);
                 });
-                detail.append(logTitle, list);
+                content.append(logTitle, list);
             }
+
+            const collapseButton = document.createElement("button");
+            collapseButton.type = "button";
+            collapseButton.className = "access-collapse";
+            collapseButton.textContent = "طي معلومات الاستعلام";
+            collapseButton.addEventListener("click", () => {
+                detail.open = false;
+                summary.focus();
+            });
+            content.appendChild(collapseButton);
+
+            detail.append(summary, content);
             grid.appendChild(detail);
         }
 

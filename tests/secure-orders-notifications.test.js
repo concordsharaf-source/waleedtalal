@@ -39,6 +39,11 @@ assert(securePage.includes('/api/admin-notifications?limit=200'), 'secure viewer
 assert(securePage.includes('Authorization: `Bearer ${token}`'), 'secure viewer should authenticate notification requests with Firebase');
 assert(securePage.includes('appendRegistrationDeviceDetails(grid, order)'), 'registration device details should be rendered');
 assert(securePage.includes('createDeviceFacts(log || {})'), 'tracking device details should be rendered');
+assert(securePage.includes('const detail = document.createElement("details")'), 'tracking inquiry details should use a collapsed disclosure by default');
+assert(securePage.includes('summaryLabel.textContent = "معلومات استعلام صاحب الطلب"'), 'the collapsed disclosure should clearly identify inquiry information');
+assert(securePage.includes('summaryCount.textContent = `${Number(total || 0).toLocaleString("ar")} محاولة — اضغط للعرض`'), 'the collapsed disclosure should show a compact count and reveal hint only');
+assert(securePage.includes('collapseButton.textContent = "طي معلومات الاستعلام"'), 'expanded inquiry details should have a collapse button at the end');
+assert(securePage.includes('detail.open = false'), 'the collapse button should close inquiry details');
 [
   'نوع الجهاز', 'الشركة', 'الموديل', 'نظام التشغيل',
   'المتصفح', 'المعمارية', 'اللغة', 'أبعاد الشاشة'
@@ -59,7 +64,7 @@ assert(notificationDeviceApi.includes('token.uid === ALLOWED_VIEWER_UID'), 'noti
 ['deviceBrand', 'deviceModel', 'architecture', 'language', 'screen'].forEach(field => {
   assert(notificationDeviceApi.includes(`${field}: clean(body.${field}`), `notification-device API should persist ${field}`);
 });
-assert(serviceWorker.includes('waleedtalal-pwa-v65'));
+assert(serviceWorker.includes('waleedtalal-pwa-v66'));
 assert(serviceWorker.includes('"./pages/orders-view-secure.html"'), 'secure viewer should be cached in the app shell');
 assert(serviceWorker.includes('"./pages/orders-code-admin.html"'), 'code administration page should be cached in the app shell');
 
